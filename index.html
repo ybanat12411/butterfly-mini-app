@@ -2,158 +2,148 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#000000">
-<title>Butterfly</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Для тебя</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
-  body { display: grid; place-items: center; }
-  canvas { display: block; width: 100vw; height: 100dvh; }
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+canvas{display:block;width:100%;height:100%}
 </style>
 </head>
 <body>
-<canvas id="scene"></canvas>
+<canvas id="c"></canvas>
 <script>
-(() => {
-  const tg = window.Telegram?.WebApp;
-  tg?.ready();
-  tg?.expand();
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+try { tg?.setHeaderColor("#000000"); tg?.setBackgroundColor("#000000"); } catch(e) {}
 
-  const canvas = document.getElementById("scene");
-  const ctx = canvas.getContext("2d", { alpha: false });
-  let w = 0, h = 0, scale = 1, particles = [];
-  const glyphs = ["·", "∙", ":", "✦", "⋆", "⠂", "⠄", "⠆", "⠒", "⠿", "⠶"];
-  const pinks = ["#ff168e", "#ff329f", "#e90078", "#ff70bb", "#ffffff", "#ffb5d8"];
+const WORD = "длятебя";   // из этих букв состоит цветок
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+const small = document.createElement("canvas"), sctx = small.getContext("2d");
 
-  function butterflyPath() {
-    // Левая и правая половины крыльев, соединённые у туловища.
-    const p = new Path2D();
-    p.moveTo(0, -8);
-    p.bezierCurveTo(-24, -45, -54, -112, -116, -104);
-    p.bezierCurveTo(-174, -96, -154, -20, -112, 5);
-    p.bezierCurveTo(-153, 20, -137, 83, -91, 87);
-    p.bezierCurveTo(-49, 91, -24, 35, 0, 10);
-    p.bezierCurveTo(24, 35, 49, 91, 91, 87);
-    p.bezierCurveTo(137, 83, 153, 20, 112, 5);
-    p.bezierCurveTo(154, -20, 174, -96, 116, -104);
-    p.bezierCurveTo(54, -112, 24, -45, 0, -8);
-    p.closePath();
-    return p;
-  }
-  let shape;
+// Слои лепестков: количество, длина, ширина, подъём, поворот
+const LAYERS = [[6,1.08,.43,.02,0],[5,.78,.37,.40,.55],[5,.54,.27,.82,.15],[4,.32,.18,1.15,.80]];
+const clamp = v => Math.max(0, Math.min(1, v));
+const ease = v => { v = clamp(v); return v*v*(3-2*v); };
 
-  function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    w = window.innerWidth; h = window.innerHeight;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    scale = Math.min(w / 430, h / 700) * 0.94;
-    shape = butterflyPath();
-    makeParticles();
-  }
+let W, H, cell, cols, rows, unit, parts = null, start = performance.now();
 
-  function makeParticles() {
-    particles = [];
-    // Равномерная сетка создаёт эффект изображения из символов, как в ролике.
-    for (let y = -112; y <= 94; y += 3.1) {
-      for (let x = -170; x <= 170; x += 3.1) {
-        if (ctx.isPointInPath(shape, x * ctx.getTransform().a, y * ctx.getTransform().d)) {
-          const edge = Math.random();
-          particles.push({
-            x, y,
-            startX: (Math.random() - .5) * 520,
-            startY: (Math.random() - .5) * 520,
-            delay: Math.random() * 1.15,
-            size: edge > .94 ? 8 : 5 + Math.random() * 2.4,
-            char: glyphs[Math.floor(Math.random() * glyphs.length)],
-            color: pinks[Math.floor(Math.random() * pinks.length)],
-            phase: Math.random() * Math.PI * 2
-          });
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = c.width = innerWidth * d; H = c.height = innerHeight * d;
+  cell = Math.max(5, Math.min(W, H) / 76);
+  cols = Math.ceil(W / cell); rows = Math.ceil(H / cell);
+  unit = Math.min(W, H * .8) * .43;
+  small.width = Math.ceil(W / 8); small.height = Math.ceil(H / 8);
+  parts = null;
+}
+addEventListener("resize", resize);
+resize();
+
+// Нажатие запускает анимацию заново
+c.addEventListener("click", () => { start = performance.now(); parts = null; });
+
+function flower(t) {
+  const bloom = ease((t - .3) / 3.5);
+  const yaw = t * .28, tilt = .42;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
+  const buf = new Map();
+
+  LAYERS.forEach(([n, len, wid, lift, turn], layer) => {
+    for (let i = 0; i < n; i++) {
+      const phi = Math.PI * 2 * i / n + turn;
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      const rise = 1.45 + (lift - 1.45) * bloom;   // бутон раскрывается
+      for (let a = 0; a <= 1; a += .024) {
+        const half = wid * Math.pow(Math.sin(Math.PI * Math.min(.96, a*.93 + .03)), .55);
+        const ang = rise + a * a * .45;            // кончик загнут
+        const r = .06 + len * a * Math.cos(ang);
+        for (let v = -1; v <= 1; v += .055) {
+          const side = v * half;
+          const x = r * cp - side * sp;
+          const y = r * sp + side * cp;
+          const z = len * a * Math.sin(ang) + v * v * .13 * a + layer * .035;
+          // поворот и наклон
+          const x1 = x * cy - y * sy, y1 = x * sy + y * cy;
+          const y2 = y1 * ct - z * st, depth = y1 * st + z * ct;
+          const k = 1 + depth * .12;
+          const gx = Math.round((W/2 + x1 * unit * k) / cell);
+          const gy = Math.round((H*.47 + y2 * unit * k) / cell);
+          const key = gy * 10000 + gx;
+          const old = buf.get(key);
+          if (old && old.depth >= depth) continue;
+
+          // тёмные края разделяют лепестки, кончики светлее
+          const edge = Math.abs(v) > .8 || a > .95;
+          let light = .26 + .64 * Math.pow(a, 1.3) + .26 * Math.sin(phi + yaw + 3.9);
+          if (edge) light *= .34;
+          buf.set(key, { gx, gy, depth, light: clamp(light) });
         }
       }
     }
-    // Туловище и усики из более ярких точек.
-    for (let i =if (ctx.isPointInPath(shape, x * ctx.getTransform().a, y * ctx.getTransform().d)) { 0; i < 75; i++) {
-      particles.push({
-        x: (Math.random() - .5) * 5,
-        y: -35 + Math.random() * 88,
-        startX: (Math.random() - .5) * 300,
-        startY: (Math.random() - .5) * 300,
-        delay: Math.random() * .7,
-        size: 6 + Math.random() * 3,
-        char: i % 3 ? "•" : "✧",
-        color: i % 4 ? "#ff4ca8" : "#fff",
-        phase: Math.random() * Math.PI * 2
-      });
+  });
+  return [...buf.values()];
+}
+
+function color(l) {
+  const hue = l < .72 ? 328 : 325;
+  const sat = l < .72 ? 100 : 60;
+  return `hsl(${hue},${sat}%,${Math.round(16 + l * l * 76)}%)`;
+}
+
+function letter(p, x, y, alpha) {
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color(p.light);
+  ctx.fillText(WORD[Math.abs(p.gx + p.gy * 3) % WORD.length], x, y);
+}
+
+function frame(now) {
+  const t = ((now - start) / 1000) % 15;
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W, H);
+  ctx.font = `bold ${cell * 1.3}px monospace`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+
+  if (t < 10.6) {
+    parts = null;
+    const fade = clamp(t / 1.2);
+    for (const p of flower(t)) letter(p, p.gx * cell, p.gy * cell, fade);
+    // золотая сердцевина
+    ctx.globalAlpha = ease((t - 3) / 1.5) * (.7 + .3 * Math.sin(t * 5));
+    ctx.fillStyle = "#ffe27a";
+    ctx.beginPath(); ctx.arc(W/2, H*.47 - unit*.12, cell*.6, 0, 7); ctx.fill();
+  } else {
+    // рассыпается на искры
+    if (!parts) parts = flower(10.6).map(p => ({
+      ...p,
+      vx: (Math.random() - .5) * 2 + (p.gx * cell - W/2) / unit,
+      vy: (Math.random() - .5) * 2 + (p.gy * cell - H*.47) / unit,
+      life: 1.5 + Math.random() * 2.8
+    }));
+    const s = t - 10.6;
+    for (const p of parts) {
+      const a = clamp(1 - s / p.life);
+      if (!a) continue;
+      const x = p.gx * cell + p.vx * s * unit * .2 + Math.sin(s*3 + p.gy) * cell;
+      const y = p.gy * cell + p.vy * s * unit * .2 - s * s * unit * .02;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = color(p.light);
+      ctx.fillRect(x, y, cell * .45 * a + 1, cell * .45 * a + 1);
     }
   }
 
-  function ease(t) { return 1 - Math.pow(1 - t, 3); }
-  const start = performance.now();
+  // свечение
+  sctx.clearRect(0, 0, small.width, small.height);
+  sctx.drawImage(c, 0, 0, small.width, small.height);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = .55;
+  ctx.drawImage(small, 0, 0, W, H);
 
-  function draw(now) {
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, w, h);
-
-    const elapsed = (now - start) / 1000;
-    const reveal = Math.min(1, elapsed / 2.4);
-    const flap = Math.sin(elapsed * 3.1);
-    const breathe = 1 + Math.sin(elapsed * 1.4) * .018;
-    const cx = w / 2, cy = h / 2 - 8 * scale;
-
-    // Мягкое свечение за бабочкой.
-    const glow = ctx.createRadialGradient(cx, cy, 5, cx, cy, 190 * scale);
-    glow.addColorStop(0, "rgba(190,0,85,.12)");
-    glow.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-
-    for (const p of particles) {
-      const t = Math.max(0, Math.min(1, (reveal - p.delay * .35) / .72));
-      const a = ease(t);
-      const flutter = Math.sin(elapsed * 3.1 + p.phase) * .7;
-      const wingFold = .78 + .22 * Math.cos(flap);
-      const x = p.x * scale * breathe * wingFold;
-      const y = p.y * scale + Math.abs(p.x) * scale * flap * .055 + flutter;
-      const sx = p.startX * scale;
-      const sy = p.startY * scale;
-      const px = cx + sx * (1 - a) + x * a;
-      const py = cy + sy * (1 - a) + y * a;
-
-      const twinkle = .62 + .38 * Math.sin(elapsed * 2.2 + p.phase);
-      ctx.globalAlpha = a * twinkle;
-      ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = p.color === "#ffffff" ? 9 : 6;
-      ctx.font = `${p.size * scale}px monospace`;
-      ctx.fillText(p.char, px, py);
-    }
-
-    // Тонкие усики, появляющиеся вместе с бабочкой.
-    ctx.globalAlpha = Math.min(1, reveal) * .75;
-    ctx.strokeStyle = "#ff69b4";
-    ctx.lineWidth = 1.1;
-    ctx.shadowColor = "#ff168e";
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.moveTo(cx - 1, cy - 34 * scale);
-    ctx.quadraticCurveTo(cx - 27 * scale, cy - 76 * scale, cx - 43 * scale, cy - 78 * scale);
-    ctx.moveTo(cx + 1, cy - 34 * scale);
-    ctx.quadraticCurveTo(cx + 27 * scale, cy - 76 * scale, cx + 43 * scale, cy - 78 * scale);
-    ctx.stroke();
-
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur = 0;
-    requestAnimationFrame(draw);
-  }
-
-  window.addEventListener("resize", resize);
-  resize();
-  requestAnimationFrame(draw);
-})();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
