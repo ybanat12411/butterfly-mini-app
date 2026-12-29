@@ -60,7 +60,7 @@
     // Равномерная сетка создаёт эффект изображения из символов, как в ролике.
     for (let y = -112; y <= 94; y += 3.1) {
       for (let x = -170; x <= 170; x += 3.1) {
-        if (ctx.isPointInPath(shape, x, y)) {
+        if (ctx.isPointInPath(shape, x * ctx.getTransform().a, y * ctx.getTransform().d)) {
           const edge = Math.random();
           particles.push({
             x, y,
@@ -76,7 +76,7 @@
       }
     }
     // Туловище и усики из более ярких точек.
-    for (let i = 0; i < 75; i++) {
+    for (let i =if (ctx.isPointInPath(shape, x * ctx.getTransform().a, y * ctx.getTransform().d)) { 0; i < 75; i++) {
       particles.push({
         x: (Math.random() - .5) * 5,
         y: -35 + Math.random() * 88,
